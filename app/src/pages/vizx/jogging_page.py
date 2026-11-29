@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QWidget, QLabel, QPushButton,
@@ -34,6 +34,7 @@ class JoggingPage(QWidget):
         """
 
         self._build_ui()
+
 
     def _build_ui(self):
         left_col = QVBoxLayout(self)

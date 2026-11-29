@@ -157,3 +157,6 @@ class JogPad(QWidget):
             x = cx + ax * mid
             y = cy + ay * mid
             p.drawText(QRectF(x - box / 2, y - box / 2, box, box), Qt.AlignmentFlag.AlignCenter, arrow)
+
+
+    

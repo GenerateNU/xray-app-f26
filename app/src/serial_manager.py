@@ -130,8 +130,20 @@ class SerialManager():
             self.data.append(data)
             
 
+    def send_command(self, text: str) -> bool:
+        """Send STX <text> ETX and wait for the board's OK/ERR. Returns True on OK."""
+        frame = STX + text.encode("ascii") + ETX
+        self.ser.reset_input_buffer()
+        self.ser.write(frame)
+        self.ser.flush()
+        self.ser.timeout = 2
+        reply = self.ser.readline()
+        return reply.strip() == b"OK"
 
-
+    def jog(self, axis: str, direction: int, steps: int) -> bool:
+        if axis not in ("X", "Y"):
+            return False
+        return self.send_command(f"JOG {axis} {direction} {steps}")
 
                 
         

@@ -130,16 +130,17 @@ class SerialManager():
             self.data.append(data)
             
 
-    def send_command(self, text: str) -> bool:
-        """Send STX <text> ETX and wait for the board's OK/ERR. Returns True on OK."""
+    def send_command(self, text: str, timeout: float = 0.2) -> bool:
         frame = STX + text.encode("ascii") + ETX
         self.ser.reset_input_buffer()
         self.ser.write(frame)
         self.ser.flush()
-        self.ser.timeout = 2
+        self.ser.timeout = timeout
         reply = self.ser.readline()
-        return reply.strip() == b"OK"
+        print("sent:", text, "got:", reply)   # TEMP, to see what's happening
+        return reply.startswith(b"OK")
 
+        
     def jog(self, axis: str, direction: int, steps: int) -> bool:
         if axis not in ("X", "Y"):
             return False

@@ -10,7 +10,7 @@ END_SCAN = b"something"
 class SerialManager():
     def __init__(self):
         self.buf = b''
-        self.ser = serial.Serial("find out later", baudrate=115200)
+        self.ser = serial.Serial("/dev/tty.usbmodem1101", baudrate=115200)
         self.data = []
 
     def _confirm_ack(self):

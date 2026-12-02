@@ -12,6 +12,8 @@ class SerialManager():
         self.buf = b''
         self.ser = serial.Serial("/dev/tty.usbmodem1101", baudrate=115200)
         self.data = []
+        self._line_buf = b''     # bytes for the text-line protocol (separate from self.buf)
+        self._events = []        # unsolicited lines waiting for poll_events()
 
     def _confirm_ack(self):
          start_time = time.monotonic()
@@ -130,17 +132,56 @@ class SerialManager():
             self.data.append(data)
             
 
-    def send_command(self, text: str, timeout: float = 0.2) -> bool:
-        frame = STX + text.encode("ascii") + ETX
-        self.ser.reset_input_buffer()
-        self.ser.write(frame)
-        self.ser.flush()
-        self.ser.timeout = timeout
-        reply = self.ser.readline()
-        print("sent:", text, "got:", reply)   # TEMP, to see what's happening
-        return reply.startswith(b"OK")
+    # ---------- text commands + line messages ----------
+    # Replies to a command are "OK" or "ERR". Anything else the board sends
+    # (PROGRESS / DONE / ERROR ...) is an event: it's saved, never thrown away,
+    # and handed out by poll_events().
 
-        
+    def _read_available(self):
+        """Grab whatever bytes have already arrived. Never waits."""
+        waiting = self.ser.in_waiting
+        if waiting:
+            self._line_buf += self.ser.read(waiting)
+
+    def _pop_line(self) -> Optional[str]:
+        """One complete line from the buffer, or None if there isn't one yet."""
+        if b"\n" not in self._line_buf:
+            return None
+        line, self._line_buf = self._line_buf.split(b"\n", 1)
+        return line.strip().decode("ascii", errors="replace")
+
+    def send_command(self, text: str, timeout: float = 0.2) -> bool:
+        """Send a command, wait up to `timeout` s for OK/ERR. True only on OK."""
+        self.ser.write(STX + text.encode("ascii") + ETX)
+        self.ser.flush()
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self._read_available()
+            line = self._pop_line()
+            if line is None:
+                time.sleep(0.005)
+                continue
+            word = line.split(" ", 1)[0]
+            if word == "OK":
+                return True
+            if word == "ERR":
+                print("board rejected:", text, "->", line)
+                return False
+            if line:
+                self._events.append(line)       # not our reply, keep it for poll_events
+        print("no reply to:", text)
+        return False
+
+    def poll_events(self) -> list:
+        """Every unsolicited line received so far. Never waits."""
+        self._read_available()
+        while (line := self._pop_line()) is not None:
+            if line:
+                self._events.append(line)
+        events, self._events = self._events, []
+        return events
+
     def jog(self, axis: str, direction: int, steps: int) -> bool:
         if axis not in ("X", "Y"):
             return False

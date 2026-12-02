@@ -15,6 +15,7 @@ from step_model import StepModel
 from serial_manager import SerialManager
 from backend.jog_controller import JogController
 from backend.motion_controller import MotionController
+from backend.scan_monitor import ScanMonitor
 
 
 class MainWindow(QWidget):
@@ -50,6 +51,7 @@ class MainWindow(QWidget):
 
         self.jog_controller = JogController(self.serial_manager, self)
         self.motion = MotionController(self.serial_manager)
+        self.scan_monitor = ScanMonitor(self.serial_manager, self)   # board → progress / done / errors
 
         # ---------- page stack (only one page shows at a time) ----------
         self.pages = QStackedWidget()
@@ -78,6 +80,12 @@ class MainWindow(QWidget):
         # jogging → backend
         self.jogging_page.jog_pressed.connect(self.jog_controller.on_jog_pressed)
         self.jogging_page.jog_released.connect(self.jog_controller.on_jog_released)
+        self.jog_controller.error.connect(self._system_error)
+
+        # board → app
+        self.scan_monitor.progress.connect(self.scan_page.set_progress)
+        self.scan_monitor.finished.connect(self.scan_page.finish_scan)   # → scan_finished → _finish_scan
+        self.scan_monitor.error.connect(self._system_error)
 
         # ---------- layout ----------
         layout = QVBoxLayout(self)
@@ -151,28 +159,40 @@ class MainWindow(QWidget):
 
     # ================= scanning =================
 
+    # Rule for every command below: only change screens if the board said OK.
+    # If it didn't, we don't know what the machine is doing → error page (stop + rehome).
+
     def _start_scan(self, faces, level):
-        # TODO backend: send the start-scan frame (format TBD with Deven)
-        self.scan_page.start_scan(faces, level)  # give the scan page the data
+        if not self.motion.start_scan(faces, level):
+            self._system_error("The board did not accept the scan.")
+            return
+        self.scan_page.start_scan(faces, level)  # give the scan page the data (bar back to 0)
         self._open_scan()
         self._set_nav_locked(True)
+        self.scan_monitor.start()                # progress + DONE now come from the board (or the simulator)
 
-        # placeholder, remove when backend is impl.
-        QTimer.singleShot(2000, lambda: self.scan_page.set_progress(100))   # TEMP TEST, DELETE AFTER
-
-        # PLACEHOLDER --> ERROR SITUATION
-        # QTimer.singleShot(1000, lambda: self._system_error("Radiation level exceeded threshold"))   # TEMP TEST
+        # TEST AN ERROR without a board: uncomment
+        # QTimer.singleShot(1000, lambda: self._system_error("Radiation level exceeded threshold"))
 
     def _pause_scan(self):
-        self.motion.pause()
+        if not self.motion.pause():
+            self._system_error("The board did not confirm PAUSE.")
+            return
+        self.scan_monitor.pause()
         self.pages.setCurrentWidget(self.stopped_page)   # nav stays locked, scan isn't over
 
     def _resume_scan(self):
-        self.motion.resume()
+        if not self.motion.resume():
+            self._system_error("The board did not confirm RESUME.")
+            return
+        self.scan_monitor.resume()
         self._open_scan()                                 # progress is still there
 
     def _cancel_scan(self):
-        self.motion.cancel()
+        if not self.motion.cancel():
+            self._system_error("The board did not confirm CANCEL.")
+            return
+        self.scan_monitor.stop()
         self._set_nav_locked(False)                       # scan's over, unlock the nav
         self._open_home()
 
@@ -181,6 +201,8 @@ class MainWindow(QWidget):
         if self.pages.currentWidget() != self.scan_page:
             return
 
+        self.scan_monitor.stop()
+        self.scan_page.set_progress(100)          # in case DONE arrived before the last PROGRESS
         self.done_page.show_results(faces, level)
 
         # TEMPORARY
@@ -194,13 +216,21 @@ class MainWindow(QWidget):
     def _system_error(self, message):
         """Something serious happened (e-stop, radiation over threshold...). Works from any page.
         Later the backend calls this when the MCU reports an error."""
-        self.motion.stop()                              # make sure the MCU stops everything
+        self.jog_controller.stop_repeating()            # if a jog arrow is being held, stop sending JOGs NOW
+        self.scan_monitor.stop()
+        if not self.motion.stop():                      # make sure the MCU stops everything
+            message += "\n\nWARNING: the board did NOT confirm STOP. Use the physical e-stop."
         self.error_page.show_error(message)
         self._set_nav_locked(True)                      # lock nav, REHOME is the only way out
         self.pages.setCurrentWidget(self.error_page)
 
     def _rehome(self):
-        self.motion.home()
+        # TODO: HOME blocks the UI for up to 60s; move serial to a worker thread (review item #3)
+        if not self.motion.home():
+            # stay locked on the error page until homing actually succeeds
+            self.error_page.show_error("Rehome failed: the board did not confirm it homed. "
+                                       "Check the machine and try again.")
+            return
         self._set_nav_locked(False)
         self._open_home()
 

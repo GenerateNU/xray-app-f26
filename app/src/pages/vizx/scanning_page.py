@@ -80,11 +80,9 @@ class ScanPage(QWidget):
         self.model_view.set_selected(faces)    # show which sides are being scanned
 
     def set_progress(self, percent):
-        """The backend calls this with the real scan progress."""
+        """The backend calls this with the real scan progress (only moves the bar)."""
         self.progress.set_progress(percent)
-        if percent >= 100:
-            self.finish_scan()
 
     def finish_scan(self):
-        """Scan's done. Called at 100%, or later by the backend when the MCU says so."""
+        """Scan's done. Called when the board says DONE (not just because the bar hit 100%)."""
         self.scan_finished.emit(self.faces, self.radiation_level)

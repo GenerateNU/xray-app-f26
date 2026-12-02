@@ -7,3 +7,4 @@ shiboken6==6.12.0
 pyvista 
 pyvistaqt
 cadquery
+pyserial

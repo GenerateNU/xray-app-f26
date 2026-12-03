@@ -34,7 +34,11 @@ class MainWindow(QWidget) :
         self.step_model = StepModel()
 
         self.scan_data = ScanData(self)
-        self.radeye = Radeye('/dev/tty.usbserial-AQ002K50')
+
+        try:
+            self.radeye = Radeye()
+        except LookupError:
+            print("Radeye Not Found.")
 
         # make the pages
         self.home_page = HomePage(self.step_model)

@@ -10,6 +10,15 @@ END_SCAN = b"something"
 class SerialManager():
     def __init__(self, port):
         self.buf = b''
+        board_port = ""
+        
+        for port in serial.tools.list_ports.comports():
+            if (port.manufacturer == "LuX-Ray"):
+                board_port = port.device
+
+        if (board_port == ""):
+            raise LookupError
+
         self.ser = serial.Serial(port, baudrate=115200, timeout=1)
         self.data = []
 

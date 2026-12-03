@@ -17,7 +17,7 @@ class ScanDonePage(QWidget):
     new_scan_requested = Signal()   # START → back Home to set up a new scan
     jog_requested = Signal()        # JOG → jogging page
 
-    def __init__(self, step_model):
+    def __init__(self, step_model, scan_data):
         super().__init__()
         self.step_model = step_model    # the loaded STEP, from main.py
 
@@ -39,6 +39,8 @@ class ScanDonePage(QWidget):
             }}
         """
 
+        self.scan_data = scan_data
+
         self._build_ui()
 
     # ---------- layout ----------
@@ -56,7 +58,7 @@ class ScanDonePage(QWidget):
 
         content_row = QHBoxLayout()
         content_row.setSpacing(40)
-        self.model_view = Heatmap(self.step_model, 1)   # view-only, shows what was scanned
+        self.model_view = Heatmap(self.step_model, 1, self.scan_data)   # view-only, shows what was scanned
         
         content_row.addWidget(self.model_view, 1)                         # model takes the left side
         content_row.addLayout(self._build_button_col())                   # buttons on the right

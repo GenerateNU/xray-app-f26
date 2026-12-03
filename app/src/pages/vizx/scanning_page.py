@@ -12,7 +12,7 @@ class ScanPage(QWidget):
     stop_requested = Signal()               # STOP clicked
     scan_finished = Signal(list, float)     # faces, level (main opens the done page + unlocks the nav)
 
-    def __init__(self, step_model):
+    def __init__(self, step_model, scan_data, radeye):
         super().__init__()
         self.step_model = step_model        # the loaded STEP, from main.py
 
@@ -32,6 +32,9 @@ class ScanPage(QWidget):
                 background-color: {theme.BUTTON_PRESSED};
             }}
         """
+
+        self.scan_data = scan_data
+        self.radeye = radeye
         
         self.reading_timer = QTimer(self)
         self.reading_timer.timeout.connect(self._simulate_reading)
@@ -55,7 +58,7 @@ class ScanPage(QWidget):
         content_row.setSpacing(40)
         self.progress = ProgressBar()
         content_row.addWidget(self.progress)                              # progress bar on the far left
-        self.model_view = Heatmap(self.step_model, 1)                     # view-only during a scan
+        self.model_view = Heatmap(self.step_model, 1, self.scan_data)                     # view-only during a scan
         content_row.addWidget(self.model_view, 1)                         # model takes the middle
         content_row.addLayout(self._build_button_col())                   # STOP on the right
 
@@ -103,5 +106,14 @@ class ScanPage(QWidget):
     def _simulate_reading(self):
         rng = np.random.default_rng()
 
-        self.model_view.add_reading(self.model_view.generate_position(), rng.uniform(0.1, 1.2))
+        self.scan_data.add_reading(self.model_view.generate_position(), rng.uniform(0.1, 1.2))
+        #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")
+    
+    def _get_reading(self):
+        frame = self.radeyeradeye.getFrame()
+        radiation = self.radeye.parseToGetData(frame)
+        
+        if radiation is not None:
+            print(f"{radiation:.2f} uSv/h")
+            self.scan_data.add_reading(self.model_view.generate_position(), radiation)
         #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")

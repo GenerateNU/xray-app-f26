@@ -15,6 +15,8 @@ from pages.vizx.scanning_stopped_page import ScanStoppedPage
 from pages.vizx.error_page import ErrorPage
 from widgets.clickable_label import ClickableLabel
 from step_model import StepModel
+from scan_data import ScanData
+from radeyeDriver import Radeye
 
 class MainWindow(QWidget) :
     def __init__(self):
@@ -31,13 +33,16 @@ class MainWindow(QWidget) :
                 # load the STEP once, and every 3D view shares it
         self.step_model = StepModel()
 
+        self.scan_data = ScanData(self)
+        self.radeye = Radeye('/dev/tty.usbserial-AQ002K50')
+
         # make the pages
         self.home_page = HomePage(self.step_model)
         self.vizx_page = VizXPage()
-        self.scan_page = ScanPage(self.step_model)
+        self.scan_page = ScanPage(self.step_model, self.scan_data, self.radeye)
         self.jogging_page = JoggingPage()
-        self.done_page = ScanDonePage(self.step_model)
-        self.stopped_page = ScanStoppedPage()
+        self.done_page = ScanDonePage(self.step_model, self.scan_data)
+        self.stopped_page = ScanStoppedPage(self.step_model, self.scan_data)
         self.error_page = ErrorPage()
 
         # the stack holds every page, but only shows one at a time
@@ -128,6 +133,8 @@ class MainWindow(QWidget) :
         self.scan_page.start_scan(faces, level)  # give the scan page the data
         self._open_scan()   
         self._set_nav_locked(True) 
+
+        self.scan_data.start(level)
 
         #placeholder, remove when backend is impl.
         QTimer.singleShot(20000, lambda: self.scan_page.set_progress(100))   # TEMP TEST, DELETE AFTER

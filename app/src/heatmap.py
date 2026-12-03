@@ -10,13 +10,16 @@ from widgets.model_view import ModelView
 MODEL = Path(__file__).parent / "assets" / "heat_model.vtp"
 
 class Heatmap(ModelView):
-    def __init__(self, step_model, threshold):
+    def __init__(self, step_model, threshold, scan_data):
         super().__init__(step_model, False)
-
         self.threshold = threshold
+        self.scan_data = scan_data
+
         self.scan_faces = [12, 33, 36, 37, 38, 39, 40, 13, 28, 32, 41, 42, 73, 74, 75, 76, 21, 19, 15, 23, 25, 16, 22, 71, 72]
         
         self.heat_mesh = pv.read(MODEL).clean()
+
+        self.scan_data.readings_changed.connect(self.refresh)
         
         self.xyz_mm = np.empty((0, 3))
         self.dose = np.empty(0)
@@ -53,19 +56,15 @@ class Heatmap(ModelView):
         y = -443.7 if x > 347.4 else -375.8     # panel sticks out on the right
         return [x, y, z]
 
-    def add_reading(self, xyz, doses):
+    def refresh(self):
         """Add one or many readings and repaint once.
         xyz: [x, y, z] array in mm. 
         doses: values in µSv/h."""
-        xyz = np.atleast_2d(np.array(xyz, dtype=float))
-        doses = np.atleast_1d(np.array(doses, dtype=float))
+        self.xyz_mm = self.scan_data.get_xyz_mm()
+        self.dose = self.scan_data.get_dose()
+        self.threshold = self.scan_data.get_threshold()
         
-        if len(xyz) != len(doses):
-            raise ValueError(f"{len(xyz)} positions but {len(doses)} doses")
-
-        self.xyz_mm = np.vstack([self.xyz_mm, xyz])
-        self.dose = np.append(self.dose, doses)
-        self._draw_heatmap()        
+        self._draw_heatmap()
 
     def clear_readings(self):
         """Wipe the heatmap and go back to the plain model."""

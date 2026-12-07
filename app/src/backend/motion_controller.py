@@ -1,18 +1,11 @@
 import serial
 
+from face_table import FACE_TABLE
 
-# App side name (face_table.py) → firmware face number.
-# Firmware numbering (placeholders in the firmware, see PROTOCOL.md):
-#   1 top, 2 front, 3 right, 4 back, 5 left
-# Assumes "front" = -Y side, so looking at the front, +X is on the right.
-# TODO confirm front / right / back / left on the gantry with Deven.
-BOARD_FACE = {
-    "side5": 1,   # top
-    "side2": 2,   # front  (-Y)
-    "side3": 3,   # right  (+X)
-    "side1": 4,   # back   (+Y)
-    "side4": 5,   # left   (-X)
-}
+
+# App side name → firmware face number, e.g. "side5" → 1 (top).
+# Set in face_table.py ("board_face"), the same place the 3D model labels come from.
+BOARD_FACE = {side: info["board_face"] for side, info in FACE_TABLE.items()}
 
 
 def scan_command(face, level):

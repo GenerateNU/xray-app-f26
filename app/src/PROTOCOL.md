@@ -203,7 +203,7 @@ The board does **not** start homing on boot; the app must send `HOME` first.
 
 ## 8. App-side choices
 
-- **Face mapping** (`BOARD_FACE` in `backend/motion_controller.py`): `side5`→1 top, `side2`→2 front (−Y), `side3`→3 right (+X), `side1`→4 back (+Y), `side4`→5 left (−X). "Front = −Y" is an assumption, to be confirmed on the gantry.
+- **Face mapping** (`"board_face"` in `face_table.py`, also used for the labels on the 3D model): `side5`→1 top, `side2`→2 front (−Y), `side3`→3 right (+X), `side1`→4 back (+Y), `side4`→5 left (−X). "Front = −Y" is an assumption, to be confirmed on the gantry.
 - **Threshold**: the UI value (μSv/h, float) is rounded to an integer.
 - **Pause** sends `CANCEL` (not `PAUSE`) so a SCAN that was accepted but not started can't start while the UI shows paused. **Resume** re-sends the same face's `SCAN`.
 - **HOMED after a SCAN** while waiting for `START` (board was powered down) → the app re-sends that `SCAN`.

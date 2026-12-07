@@ -12,8 +12,8 @@ MOVES = {
     "left":   ("x", -1),
     "top":    ("y", +1),
     "bottom": ("y", -1),
-    "up":     ("z", +1),   # top triangle
-    "down":   ("z", -1),   # bottom triangle
+    "up":     ("z", -1),   # top triangle    → JOG Z 0 (flipped to match the real Z axis)
+    "down":   ("z", +1),   # bottom triangle → JOG Z 1
 }
 
 # where each arrow sits on the ring, in degrees (0 = right, 90 = top, like a clock going backwards)

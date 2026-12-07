@@ -133,9 +133,11 @@ class SerialManager():
             
 
     # ---------- text commands + line messages ----------
-    # Replies to a command are "OK" or "ERR". Anything else the board sends
-    # (PROGRESS / DONE / ERROR ...) is an event: it's saved, never thrown away,
-    # and handed out by poll_events().
+    # Protocol: see PROTOCOL.md. App → board is STX + ASCII + ETX (no newline).
+    # Board → app is plain ASCII lines ending in "\n" (no STX/ETX).
+    # A reply to a command is EXACTLY "OK" or "ERR". Everything else
+    # (HOMED / START n / END n / ERR STOPPED / ERR LIMIT / ERR CRITICAL / ERR NOT_HOMED)
+    # is an event: it's saved, never thrown away, and handed out by poll_events().
 
     def _read_available(self):
         """Grab whatever bytes have already arrived. Never waits."""
@@ -151,7 +153,9 @@ class SerialManager():
         return line.strip().decode("ascii", errors="replace")
 
     def send_command(self, text: str, timeout: float = 0.2) -> bool:
-        """Send a command, wait up to `timeout` s for OK/ERR. True only on OK."""
+        """Send a command, wait up to `timeout` s for OK/ERR. True only on OK.
+        The board holds only ONE pending command, so this always waits for the
+        reply before returning (never send the next command before OK/ERR)."""
         self.ser.write(STX + text.encode("ascii") + ETX)
         self.ser.flush()
 
@@ -162,14 +166,14 @@ class SerialManager():
             if line is None:
                 time.sleep(0.005)
                 continue
-            word = line.split(" ", 1)[0]
-            if word == "OK":
+            if line == "OK":
                 return True
-            if word == "ERR":
-                print("board rejected:", text, "->", line)
+            if line == "ERR":
+                # the reason (BUSY, BAD_CHECKSUM...) only goes to the board's debug UART
+                print("board rejected:", text)
                 return False
             if line:
-                self._events.append(line)       # not our reply, keep it for poll_events
+                self._events.append(line)       # "ERR LIMIT", "END 2"... are events, keep them for poll_events
         print("no reply to:", text)
         return False
 
@@ -183,7 +187,11 @@ class SerialManager():
         return events
 
     def jog(self, axis: str, direction: int, steps: int) -> bool:
-        if axis not in ("X", "Y"):
+        """JOG <axis> <dir> <steps>. dir 0 = toward the home switch, 1 = away.
+        OK means the move STARTED; there is no "jog done" message."""
+        if axis not in ("X", "Y", "Z"):
+            return False
+        if direction not in (0, 1) or not 1 <= steps <= 8000:
             return False
         return self.send_command(f"JOG {axis} {direction} {steps}")
 

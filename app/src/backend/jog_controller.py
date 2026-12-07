@@ -1,17 +1,14 @@
 import serial
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer
 
-JOG_STEPS = 50              # small step per move
+JOG_STEPS = 50              # small step per move (board moves 1 step/ms → 50 ms per move)
 JOG_FIRST_REPEAT_MS = 300   # wait this long before repeating (a normal click is shorter, so click = 1 move)
-JOG_REPEAT_MS = 60          # then repeat this fast while held
-STOP_TIMEOUT_S = 0.5        # how long to wait for the board to confirm STOP on release
+JOG_REPEAT_MS = 70          # then repeat while held; must be > JOG_STEPS ms or the board replies ERR (busy)
 
 
 class JogController(QObject):
-    """Turns jog pad presses into repeated small JOG commands while held,
-    and sends STOP when the arrow is released."""
-
-    error = Signal(str)     # board didn't confirm STOP on release → main shows the error page
+    """Turns jog pad presses into repeated small JOG commands while held.
+    Letting go just stops sending JOGs (no STOP command is sent)."""
 
     def __init__(self, serial_manager, parent=None):
         super().__init__(parent)
@@ -24,8 +21,6 @@ class JogController(QObject):
         self.timer.timeout.connect(self._on_timer)
 
     def on_jog_pressed(self, axis, direction):
-        if axis == "z":
-            return                                     # no Z jogging
         self.axis = axis.upper()                       # "x" → "X"
         self.direction = 1 if direction > 0 else 0     # +1 → 1, -1 → 0
         self.jogging = True
@@ -33,13 +28,10 @@ class JogController(QObject):
         self.timer.start(JOG_FIRST_REPEAT_MS)          # only repeats if still held after this
 
     def on_jog_released(self):
-        if not self.jogging:
-            return                                     # Z press, or already stopped by an error
-        self.stop_repeating()
-        self._send_stop()                              # let go → tell the board to stop
+        self.stop_repeating()                          # let go → stop sending JOGs
 
     def stop_repeating(self):
-        """Stop sending JOGs right now (no STOP sent). Used on release and by main on errors."""
+        """Stop sending JOGs right now. Used on release and by main on errors."""
         self.jogging = False
         self.timer.stop()
 
@@ -56,15 +48,3 @@ class JogController(QObject):
         except (serial.SerialException, OSError) as e:   # board unplugged: stop repeating
             print("jog failed:", e)
             self.stop_repeating()
-
-    def _send_stop(self):
-        if self.serial_manager is None:
-            print("no board: STOP")
-            return
-        try:
-            ok = self.serial_manager.send_command("STOP", STOP_TIMEOUT_S)
-        except (serial.SerialException, OSError) as e:
-            print("stop failed:", e)
-            ok = False
-        if not ok:
-            self.error.emit("The board did not confirm STOP after jogging.")

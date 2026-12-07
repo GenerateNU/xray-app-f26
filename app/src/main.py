@@ -16,6 +16,9 @@ from serial_manager import SerialManager
 from backend.jog_controller import JogController
 from backend.motion_controller import MotionController
 from backend.scan_monitor import ScanMonitor
+from backend.scan_sequencer import ScanSequencer
+
+HOME_TIMEOUT_MS = 5 * 60 * 1000   # no HOMED after this → homing failed (e.g. e-stop still pressed)
 
 
 class MainWindow(QWidget):
@@ -52,6 +55,13 @@ class MainWindow(QWidget):
         self.jog_controller = JogController(self.serial_manager, self)
         self.motion = MotionController(self.serial_manager)
         self.scan_monitor = ScanMonitor(self.serial_manager, self)   # board → progress / done / errors
+        self.sequencer = ScanSequencer(self.motion, self.scan_monitor, self)   # one SCAN per face, in order
+
+        # homing: HOME gets OK right away, HOMED comes later (minutes)
+        self._homing = False
+        self._home_timer = QTimer(self)
+        self._home_timer.setSingleShot(True)
+        self._home_timer.timeout.connect(self._on_home_timeout)
 
         # ---------- page stack (only one page shows at a time) ----------
         self.pages = QStackedWidget()
@@ -80,11 +90,13 @@ class MainWindow(QWidget):
         # jogging → backend
         self.jogging_page.jog_pressed.connect(self.jog_controller.on_jog_pressed)
         self.jogging_page.jog_released.connect(self.jog_controller.on_jog_released)
-        self.jog_controller.error.connect(self._system_error)
 
-        # board → app
-        self.scan_monitor.progress.connect(self.scan_page.set_progress)
-        self.scan_monitor.finished.connect(self.scan_page.finish_scan)   # → scan_finished → _finish_scan
+        # board → app (per-face START / END go through the sequencer)
+        self.scan_monitor.homed.connect(self._on_homed)
+        self.sequencer.progress.connect(self.scan_page.set_progress)
+        self.sequencer.face_started.connect(lambda face, i, n: print(f"scanning {face} ({i}/{n})"))
+        self.sequencer.finished.connect(self.scan_page.finish_scan)      # → scan_finished → _finish_scan
+        self.sequencer.error.connect(self._system_error)
         self.scan_monitor.error.connect(self._system_error)
 
         # ---------- layout ----------
@@ -96,6 +108,10 @@ class MainWindow(QWidget):
         # update the underline every time the page changes, and once at startup
         self.pages.currentChanged.connect(self._update_nav)
         self._update_nav()
+
+        # the board doesn't home on boot or say it's ready: HOME once connected
+        if self.serial_manager is not None:
+            QTimer.singleShot(0, self._start_homing)
 
     # ================= nav bar =================
 
@@ -163,45 +179,41 @@ class MainWindow(QWidget):
     # If it didn't, we don't know what the machine is doing → error page (stop + rehome).
 
     def _start_scan(self, faces, level):
-        if not self.motion.start_scan(faces, level):
-            self._system_error("The board did not accept the scan.")
-            return
         self.scan_page.start_scan(faces, level)  # give the scan page the data (bar back to 0)
+        # the sequencer sends one SCAN per face, the next one after each DONE
+        if not self.sequencer.start(faces, level):
+            self._system_error(f"The board did not accept the scan for {faces[0]}.")
+            return
         self._open_scan()
         self._set_nav_locked(True)
-        self.scan_monitor.start()                # progress + DONE now come from the board (or the simulator)
 
         # TEST AN ERROR without a board: uncomment
         # QTimer.singleShot(1000, lambda: self._system_error("Radiation level exceeded threshold"))
 
     def _pause_scan(self):
-        if not self.motion.pause():
+        if not self.sequencer.pause():
             self._system_error("The board did not confirm PAUSE.")
             return
-        self.scan_monitor.pause()
         self.pages.setCurrentWidget(self.stopped_page)   # nav stays locked, scan isn't over
 
     def _resume_scan(self):
-        if not self.motion.resume():
-            self._system_error("The board did not confirm RESUME.")
+        # the firmware has no real RESUME: this re-sends SCAN, restarting the current face
+        if not self.sequencer.resume():
+            self._system_error("The board did not accept the scan when resuming.")
             return
-        self.scan_monitor.resume()
         self._open_scan()                                 # progress is still there
 
     def _cancel_scan(self):
         if not self.motion.cancel():
             self._system_error("The board did not confirm CANCEL.")
             return
-        self.scan_monitor.stop()
+        self.sequencer.stop()                             # drop the faces that haven't been sent
         self._set_nav_locked(False)                       # scan's over, unlock the nav
         self._open_home()
 
     def _finish_scan(self, faces, level):
-        # ignore it if we're not on the scanning page (paused or cancelled)
-        if self.pages.currentWidget() != self.scan_page:
-            return
-
-        self.scan_monitor.stop()
+        # only reached when the sequencer says every face is DONE
+        # (it ignores DONEs after a cancel or error, so no page check needed here)
         self.scan_page.set_progress(100)          # in case DONE arrived before the last PROGRESS
         self.done_page.show_results(faces, level)
 
@@ -217,22 +229,53 @@ class MainWindow(QWidget):
         """Something serious happened (e-stop, radiation over threshold...). Works from any page.
         Later the backend calls this when the MCU reports an error."""
         self.jog_controller.stop_repeating()            # if a jog arrow is being held, stop sending JOGs NOW
-        self.scan_monitor.stop()
+        self.sequencer.stop()                           # don't send any more faces
+        if self._homing:                                # e.g. ERR CRITICAL while homing = homing failed
+            self._homing = False
+            self._home_timer.stop()
+            message = f"Homing failed. {message}"
         if not self.motion.stop():                      # make sure the MCU stops everything
             message += "\n\nWARNING: the board did NOT confirm STOP. Use the physical e-stop."
         self.error_page.show_error(message)
         self._set_nav_locked(True)                      # lock nav, REHOME is the only way out
         self.pages.setCurrentWidget(self.error_page)
 
+    # ================= homing =================
+
     def _rehome(self):
-        # TODO: HOME blocks the UI for up to 60s; move serial to a worker thread (review item #3)
+        self._start_homing()
+
+    def _start_homing(self):
+        """Send HOME and wait (without blocking the UI) for HOMED, ERR CRITICAL or the timeout.
+        Nav stays locked on the error page until HOMED."""
+        if self._homing:
+            return
+        self.jog_controller.stop_repeating()
+        self._set_nav_locked(True)
+        self.pages.setCurrentWidget(self.error_page)
         if not self.motion.home():
-            # stay locked on the error page until homing actually succeeds
-            self.error_page.show_error("Rehome failed: the board did not confirm it homed. "
+            self.error_page.show_error("Rehome failed: the board did not accept HOME. "
                                        "Check the machine and try again.")
             return
+        self._homing = True
+        self.error_page.show_homing()
+        self.scan_monitor.start_homing()                # no-board mode: fakes HOMED
+        self._home_timer.start(HOME_TIMEOUT_MS)
+
+    def _on_homed(self):
+        if not self._homing:
+            return              # HOMED after a SCAN woke a powered-down board: the sequencer handles it
+        self._homing = False
+        self._home_timer.stop()
         self._set_nav_locked(False)
         self._open_home()
+
+    def _on_home_timeout(self):
+        if not self._homing:
+            return
+        self._homing = False
+        self.error_page.show_error("Rehome failed: the board never said it finished homing. "
+                                   "Check that the e-stop is released, then try again.")
 
 
 if __name__ == "__main__":

@@ -75,4 +75,12 @@ class ErrorPage(QWidget):
 
     def show_error(self, message):
         """Fill in the red box with what went wrong."""
+        self.status_label.setText("SYSTEM HALTED.")
+        self.rehome_btn.setEnabled(True)
         self.error_box.setText(f"ERROR\n\n{message}\n\nThe system has stopped. Rehome before continuing.")
+
+    def show_homing(self):
+        """The board is homing (can take minutes). REHOME is off until it's done or fails."""
+        self.status_label.setText("SYSTEM HOMING...")
+        self.rehome_btn.setEnabled(False)
+        self.error_box.setText("HOMING\n\nThe machine is homing (Z → X → Y).\n\nThis can take a few minutes.")

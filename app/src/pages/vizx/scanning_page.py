@@ -37,7 +37,7 @@ class ScanPage(QWidget):
         self.radeye = radeye
         
         self.reading_timer = QTimer(self)
-        self.reading_timer.timeout.connect(self._simulate_reading)
+        self.reading_timer.timeout.connect(self._get_reading)
 
         self._build_ui()
 
@@ -102,6 +102,7 @@ class ScanPage(QWidget):
         """Scan's done. Called at 100%, or later by the backend when the MCU says so."""
         self.reading_timer.stop()
         self.scan_finished.emit(self.faces, self.radiation_level)
+        
 
     def _simulate_reading(self):
         rng = np.random.default_rng()
@@ -110,7 +111,7 @@ class ScanPage(QWidget):
         #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")
     
     def _get_reading(self):
-        frame = self.radeyeradeye.getFrame()
+        frame = self.radeye.getFrame()
         radiation = self.radeye.parseToGetData(frame)
         
         if radiation is not None:

@@ -13,10 +13,11 @@ class Radeye():
 
     def __init__(self):
         self.buf = b''
-        board_port = ""
 
+        board_port = ""
+        
         for port in serial.tools.list_ports.comports():
-            if (port.manufacturer == "LuX-Ray"):
+            if (port.manufacturer == "FTDI"):
                 board_port = port.device
 
         if (board_port == ""):

@@ -77,11 +77,21 @@ class Heatmap(ModelView):
         self.render()
 
     def _draw_heatmap(self):
-        readings = pv.PolyData(np.asarray(self.xyz_mm, dtype=float))
-        readings["dose"] = self.dose
+        xyz = np.asarray(self.xyz_mm, dtype=float).reshape(-1, 3)
+        dose = np.asarray(self.dose if self.dose is not None else [], dtype=float)
+
+        if len(xyz) == 0 or len(dose) != len(xyz):
+            # No (or mismatched) readings yet: plain gray mesh, no dots
+            self.add_mesh(self.heat_mesh, color="lightgray", name="heat")
+            self.remove_actor("dots")
+            self.render()
+            return
+
+        readings = pv.PolyData(xyz)
+        readings["dose"] = dose
 
         painted = self.heat_mesh.interpolate(
-            readings, radius=50, sharpness=4,
+            readings, radius=100, sharpness=4,
             strategy="null_value", null_value=np.nan,
         )
 

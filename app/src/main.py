@@ -34,7 +34,7 @@ class MainWindow(QWidget) :
         self.step_model = StepModel()
 
         self.scan_data = ScanData(self)
-
+        
         try:
             self.radeye = Radeye()
         except LookupError:

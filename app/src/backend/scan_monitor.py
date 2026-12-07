@@ -34,8 +34,7 @@ class ScanMonitor(QObject):
         # real board: always listen, so errors get through even when not scanning
         self._poll_timer = QTimer(self)
         self._poll_timer.timeout.connect(self._poll)
-        if serial_manager is not None:
-            self._poll_timer.start(POLL_MS)
+        self._poll_timer.start(POLL_MS)       # does nothing while no board is connected
 
         # no board: fake a scan so the UI can be tested
         self._sim_timer = QTimer(self)
@@ -47,7 +46,7 @@ class ScanMonitor(QObject):
 
     def start(self):
         """A SCAN was just accepted. (Real board: nothing to do, it reports on its own.)"""
-        if self.serial_manager is None:
+        if self.serial_manager.simulated:
             self._sim_active = True
             self._sim_percent = 0
             self._sim_timer.start(SIM_TICK_MS)
@@ -62,18 +61,19 @@ class ScanMonitor(QObject):
 
     def start_homing(self):
         """HOME was just accepted. (Real board: HOMED arrives on its own.)"""
-        if self.serial_manager is None:
+        if self.serial_manager.simulated:
             QTimer.singleShot(SIM_HOME_MS, self.homed.emit)
 
     # ---------- real board ----------
 
     def _poll(self):
+        if not self.serial_manager.live:
+            return
         try:
             lines = self.serial_manager.poll_events()
-        except (serial.SerialException, OSError) as e:   # board unplugged mid-run
-            self._poll_timer.stop()
-            self.error.emit(f"Lost connection to the board: {e}")
-            return
+        except (serial.SerialException, OSError):
+            return      # board unplugged / reset: BoardLink reports it (lost) and reconnects
+
         for line in lines:
             self._handle(line)
 

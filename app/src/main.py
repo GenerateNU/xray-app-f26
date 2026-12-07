@@ -12,13 +12,20 @@ from pages.vizx.scanning_stopped_page import ScanStoppedPage
 from pages.vizx.error_page import ErrorPage
 from widgets.clickable_label import ClickableLabel
 from step_model import StepModel
-from serial_manager import SerialManager
+from backend.board_link import BoardLink
 from backend.jog_controller import JogController
 from backend.motion_controller import MotionController
 from backend.scan_monitor import ScanMonitor
 from backend.scan_sequencer import ScanSequencer
 
 HOME_TIMEOUT_MS = 5 * 60 * 1000   # no HOMED after this → homing failed (e.g. e-stop still pressed)
+
+# TESTING ONLY: False = never send HOME on its own (startup / board connected / reconnect),
+# so you can jog right away. REHOME on the error page still homes when pressed.
+# The firmware still needs HOME before SCAN, and JOG gets ERR while the drivers are off.
+# Set back to True before this goes anywhere near main.
+AUTO_HOME = False
+RECONNECT_WIDTH = 140             # px, the "⟳ reconnect" link in the nav bar
 
 
 class MainWindow(QWidget):
@@ -46,11 +53,13 @@ class MainWindow(QWidget):
 
         # ---------- backend ----------
         # ONE serial connection for the whole app (a port can only be opened once)
-        try:
-            self.serial_manager = SerialManager()
-        except Exception as e:
-            print("serial not connected:", e)     # app still opens without the board
-            self.serial_manager = None
+        # BoardLink finds the board's USB port and reconnects after a reset / flash / unplug.
+        # No board at startup = test mode (commands faked) until a real board shows up.
+        self.serial_manager = BoardLink(self)
+        if self.serial_manager.simulated:
+            print("no board found: test mode until it's plugged in")
+        self.serial_manager.lost.connect(self._on_board_lost)
+        self.serial_manager.connected.connect(self._on_board_connected)
 
         self.jog_controller = JogController(self.serial_manager, self)
         self.motion = MotionController(self.serial_manager)
@@ -86,6 +95,7 @@ class MainWindow(QWidget):
         self.stopped_page.resume_requested.connect(self._resume_scan)    # RESUME → back to scanning
         self.stopped_page.cancel_requested.connect(self._cancel_scan)
         self.error_page.rehome_requested.connect(self._rehome)
+        self.error_page.reconnect_requested.connect(self._reconnect_board)
 
         # jogging → backend
         self.jogging_page.jog_pressed.connect(self.jog_controller.on_jog_pressed)
@@ -110,14 +120,18 @@ class MainWindow(QWidget):
         self._update_nav()
 
         # the board doesn't home on boot or say it's ready: HOME once connected
-        if self.serial_manager is not None:
-            QTimer.singleShot(0, self._start_homing)
+        if self.serial_manager.live:
+            if AUTO_HOME:
+                QTimer.singleShot(0, self._start_homing)
+            else:
+                print("[board] AUTO_HOME is off: not homing, jog away")
 
     # ================= nav bar =================
 
     def _build_nav_row(self):
         nav_row = QHBoxLayout()
         nav_row.setContentsMargins(48, 24, 48, 0)
+        nav_row.addSpacing(RECONNECT_WIDTH)   # same width as the reconnect link on the right → tabs stay centered
         nav_row.addStretch()  # stretch on both sides = centered
 
         self.home_label = ClickableLabel("Home")
@@ -131,6 +145,13 @@ class MainWindow(QWidget):
         nav_row.addWidget(self.vizx_label)
 
         nav_row.addStretch()
+
+        # manual reconnect (reopen the board's USB port + rehome), off during a scan
+        self.reconnect_label = ClickableLabel("⟳ reconnect")
+        self.reconnect_label.setFixedWidth(RECONNECT_WIDTH)
+        self.reconnect_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.reconnect_label.clicked.connect(self._reconnect_board)
+        nav_row.addWidget(self.reconnect_label)
         return nav_row
 
     def _update_nav(self, index=None):
@@ -138,6 +159,16 @@ class MainWindow(QWidget):
         on_home = self.pages.currentWidget() == self.home_page
         self._style_tab(self.home_label, active=on_home)
         self._style_tab(self.vizx_label, active=not on_home)  # viz-x, scanning, jogging all count as viz-x
+
+        # reconnect would drop a running / paused scan, so it's off on those pages
+        scanning = self.pages.currentWidget() in (self.scan_page, self.stopped_page)
+        self.reconnect_label.setEnabled(not scanning)
+        color = theme.TEXT_PRIMARY if not scanning else theme.NAV_DISABLED
+        self.reconnect_label.setStyleSheet(f"""
+            color: {color};
+            font-family: {theme.FONT_FAMILY};
+            font-size: {theme.FONT_SIZE_NORMAL};
+        """)
 
     def _set_nav_locked(self, locked):
         """Turn the nav tabs off during a scan so STOP is the only way out."""
@@ -240,6 +271,40 @@ class MainWindow(QWidget):
         self._set_nav_locked(True)                      # lock nav, REHOME is the only way out
         self.pages.setCurrentWidget(self.error_page)
 
+    # ================= board connection =================
+
+    def _on_board_lost(self, reason):
+        """USB port went away (board reset, flashing, unplugged). BoardLink keeps looking for it."""
+        self._system_error(f"{reason}\n\nWaiting for the board to come back. "
+                           "It will rehome on its own once it's reconnected.")
+
+    def _reconnect_board(self):
+        """RECONNECT (nav bar or error page): fresh connection, then rehome via _on_board_connected."""
+        self._homing = False                # a HOME in progress on the old connection is abandoned
+        self._home_timer.stop()
+        if not self.serial_manager.reconnect():
+            self.jog_controller.stop_repeating()
+            self.sequencer.stop()
+            self.error_page.show_error("Board not found. Check the USB cable and the board's power, "
+                                       "then press RECONNECT again.")
+            self._set_nav_locked(True)
+            self.pages.setCurrentWidget(self.error_page)
+
+    def _on_board_connected(self):
+        """Board (re)appeared. It boots un-homed and doesn't say it's ready, so HOME it.
+        Anything that was going on (a scan, a test-mode scan) is dropped."""
+        self.jog_controller.stop_repeating()
+        self.sequencer.stop()
+        self._homing = False
+        self._home_timer.stop()
+        if AUTO_HOME:
+            self._start_homing()
+        else:
+            # testing: skip homing, just unlock and go back to the home page
+            print("[board] AUTO_HOME is off: not homing, jog away")
+            self._set_nav_locked(False)
+            self._open_home()
+
     # ================= homing =================
 
     def _rehome(self):
@@ -253,6 +318,10 @@ class MainWindow(QWidget):
         self.jog_controller.stop_repeating()
         self._set_nav_locked(True)
         self.pages.setCurrentWidget(self.error_page)
+        if not self.serial_manager.simulated and not self.serial_manager.live:
+            self.error_page.show_error("The board isn't connected. Plug it in (or wait for it to "
+                                       "finish resetting / flashing). It will rehome on its own.")
+            return
         if not self.motion.home():
             self.error_page.show_error("Rehome failed: the board did not accept HOME. "
                                        "Check the machine and try again.")

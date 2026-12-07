@@ -38,7 +38,9 @@ class MotionController:
 
     @property
     def connected(self):
-        return self.serial_manager is not None
+        # False only in no-board test mode. Once a real board has connected, a lost
+        # board makes commands fail (BoardLink raises), never fake an OK.
+        return not self.serial_manager.simulated
 
     def _send(self, text, timeout=2):
         if not self.connected:

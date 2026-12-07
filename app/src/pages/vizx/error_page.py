@@ -8,6 +8,7 @@ class ErrorPage(QWidget):
     """Serious error (e-stop, radiation over threshold, etc). The system has stopped and must re-home."""
 
     rehome_requested = Signal()   # REHOME → reset the machine, then go Home
+    reconnect_requested = Signal()   # RECONNECT → reopen the board's USB port, then rehome
 
     def __init__(self):
         super().__init__()
@@ -68,7 +69,14 @@ class ErrorPage(QWidget):
         self.rehome_btn.clicked.connect(self.rehome_requested)
         right_col.addWidget(self.rehome_btn)
 
-        right_col.addStretch()   # keeps the button at the top
+        # always usable (even while homing): forces a fresh connection to the board
+        self.reconnect_btn = QPushButton("RECONNECT")
+        self.reconnect_btn.setFixedSize(196, 45)
+        self.reconnect_btn.setStyleSheet(self.button_style)
+        self.reconnect_btn.clicked.connect(self.reconnect_requested)
+        right_col.addWidget(self.reconnect_btn)
+
+        right_col.addStretch()   # keeps the buttons at the top
         return right_col
 
     # ---------- called from outside (main.py now, backend later) ----------

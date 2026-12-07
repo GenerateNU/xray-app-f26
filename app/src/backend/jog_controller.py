@@ -40,9 +40,9 @@ class JogController(QObject):
         self._send_jog()
 
     def _send_jog(self):
-        if self.serial_manager is None:
+        if self.serial_manager.simulated:
             print("no board:", f"JOG {self.axis} {self.direction} {JOG_STEPS}")
-            return                                     # no board connected
+            return                                     # no board connected yet
         try:
             self.serial_manager.jog(self.axis, self.direction, JOG_STEPS)
         except (serial.SerialException, OSError) as e:   # board unplugged: stop repeating

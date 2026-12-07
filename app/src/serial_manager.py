@@ -8,9 +8,9 @@ ETX =  b"\x03"
 END_SCAN = b"something"
 
 class SerialManager():
-    def __init__(self):
+    def __init__(self, port="/dev/tty.usbmodem1101"):
         self.buf = b''
-        self.ser = serial.Serial("/dev/tty.usbmodem1101", baudrate=115200)
+        self.ser = serial.Serial(port, baudrate=115200)
         self.data = []
         self._line_buf = b''     # bytes for the text-line protocol (separate from self.buf)
         self._events = []        # unsolicited lines waiting for poll_events()
@@ -139,6 +139,13 @@ class SerialManager():
     # (HOMED / START n / END n / ERR STOPPED / ERR LIMIT / ERR CRITICAL / ERR NOT_HOMED)
     # is an event: it's saved, never thrown away, and handed out by poll_events().
 
+    # print every command sent and every line received (set False to quiet the terminal)
+    PRINT_TRAFFIC = True
+
+    def _log(self, arrow, text):
+        if self.PRINT_TRAFFIC:
+            print(f"[{time.strftime('%H:%M:%S')}] {arrow} {text}", flush=True)
+
     def _read_available(self):
         """Grab whatever bytes have already arrived. Never waits."""
         waiting = self.ser.in_waiting
@@ -150,12 +157,16 @@ class SerialManager():
         if b"\n" not in self._line_buf:
             return None
         line, self._line_buf = self._line_buf.split(b"\n", 1)
-        return line.strip().decode("ascii", errors="replace")
+        text = line.strip().decode("ascii", errors="replace")
+        if text:
+            self._log("board → app:", text)
+        return text
 
     def send_command(self, text: str, timeout: float = 0.2) -> bool:
         """Send a command, wait up to `timeout` s for OK/ERR. True only on OK.
         The board holds only ONE pending command, so this always waits for the
         reply before returning (never send the next command before OK/ERR)."""
+        self._log("app → board:", text)
         self.ser.write(STX + text.encode("ascii") + ETX)
         self.ser.flush()
 

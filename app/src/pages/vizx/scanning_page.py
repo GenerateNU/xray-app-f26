@@ -93,13 +93,11 @@ class ScanPage(QWidget):
 
 
     def set_progress(self, percent):
-        """The backend calls this with the real scan progress."""
+        """The backend calls this with the real scan progress (only moves the bar)."""
         self.progress.set_progress(percent)
-        if percent >= 100:
-            self.finish_scan()
 
     def finish_scan(self):
-        """Scan's done. Called at 100%, or later by the backend when the MCU says so."""
+        """Scan's done. Called when the board says DONE (not just because the bar hit 100%)."""
         self.reading_timer.stop()
         self.scan_finished.emit(self.faces, self.radiation_level)
         
@@ -111,6 +109,8 @@ class ScanPage(QWidget):
         #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")
     
     def _get_reading(self):
+        if self.radeye is None:            # RadEye wasn't plugged in at startup
+            return
         frame = self.radeye.getFrame()
         radiation = self.radeye.parseToGetData(frame)
         

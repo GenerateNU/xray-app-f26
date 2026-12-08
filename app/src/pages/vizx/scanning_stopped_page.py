@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout
+from heatmap import Heatmap
 import theme
 from widgets.status import StatusLabel
 
@@ -9,7 +10,7 @@ class ScanStoppedPage(QWidget):
     resume_requested = Signal()   # RESUME → keep scanning where it left off
     cancel_requested = Signal()   # CANCEL → end the scan, go Home
 
-    def __init__(self):
+    def __init__(self, step_model, scan_data):
         super().__init__()
 
         self.button_style = f"""
@@ -26,6 +27,9 @@ class ScanStoppedPage(QWidget):
             }}
         """
 
+        self.step_model = step_model
+        self.scan_data = scan_data
+
         self._build_ui()
 
     def _build_ui(self):
@@ -39,6 +43,9 @@ class ScanStoppedPage(QWidget):
         content_row = QHBoxLayout()
         content_row.setSpacing(40)
         content_row.addStretch()                         # space on the left (scan view goes here later)
+
+        self.model_view = Heatmap(self.step_model, 1, self.scan_data)                     # view-only during a scan
+        content_row.addWidget(self.model_view, 1)                         # model takes the middle
         content_row.addLayout(self._build_button_col())
 
         home_layout.addLayout(content_row, 1)

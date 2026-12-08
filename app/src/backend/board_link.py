@@ -1,3 +1,5 @@
+import os
+
 import serial
 from serial.tools import list_ports
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -5,7 +7,22 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from serial_manager import SerialManager
 
 CHECK_MS = 1000                          # how often to look for the board's USB port
-BOARD_PRODUCT = "X-Ray Main Board"       # USB names the firmware reports (PROTOCOL.md §1)
+
+# Which cable the app talks to the board over:
+#   "stlink" = the ST-LINK's Virtual COM Port (firmware built with APP_OVER_STLINK_VCP, board on LPUART1)
+#   "usb"    = the PCB's own USB-C (CDC ACM)
+LINK = "stlink"
+
+# Override the auto-detect with an exact port, e.g.
+#   XRAY_BOARD_PORT=/dev/tty.usbmodem1103 python main.py
+PORT_OVERRIDE = os.environ.get("XRAY_BOARD_PORT")
+
+# ST-LINK VCP: STMicroelectronics USB vendor id. The product name differs between
+# ST-LINK versions ("STM32 STLink", "STLINK-V3"...), so match on the vendor id.
+STLINK_VID = 0x0483
+
+# PCB USB-C: USB names the firmware reports (PROTOCOL.md §1)
+BOARD_PRODUCT = "X-Ray Main Board"
 BOARD_MANUFACTURER = "X-Ray Team"
 FALLBACK_PORT = "/dev/tty.usbmodem1101"  # used if the USB names don't show up
 
@@ -13,10 +30,26 @@ FALLBACK_PORT = "/dev/tty.usbmodem1101"  # used if the USB names don't show up
 _last_port_list = None
 
 
-def find_board_port():
-    """The board's serial port if it's plugged in, else None."""
-    global _last_port_list
-    ports = list(list_ports.comports())
+def _is_stlink(p):
+    return p.vid == STLINK_VID or "stlink" in (p.product or "").lower().replace("-", "")
+
+
+def _find_override(ports):
+    cu = PORT_OVERRIDE.replace("/dev/tty.", "/dev/cu.")
+    for p in ports:
+        if p.device in (PORT_OVERRIDE, cu):
+            return PORT_OVERRIDE
+    return None
+
+
+def _find_stlink(ports):
+    for p in ports:
+        if _is_stlink(p):
+            return p.device
+    return None
+
+
+def _find_usb(ports):
     for p in ports:
         if p.product == BOARD_PRODUCT or p.manufacturer == BOARD_MANUFACTURER:
             return p.device
@@ -24,12 +57,28 @@ def find_board_port():
     for p in ports:
         if p.device in (FALLBACK_PORT, fallback_cu):
             return FALLBACK_PORT
+    return None
+
+
+def find_board_port():
+    """The board's serial port if it's plugged in, else None."""
+    global _last_port_list
+    ports = list(list_ports.comports())
+    if PORT_OVERRIDE:
+        found = _find_override(ports)
+    elif LINK == "stlink":
+        found = _find_stlink(ports)
+    else:
+        found = _find_usb(ports)
+    if found:
+        return found
 
     # not found: show what IS plugged in, but only when that list changes (this runs every second)
     port_list = [(p.device, p.manufacturer, p.product) for p in ports]
     if port_list != _last_port_list:
         _last_port_list = port_list
-        print("[board] not found. ports right now:")
+        wanted = PORT_OVERRIDE or ("the ST-LINK VCP" if LINK == "stlink" else "the PCB's USB-C")
+        print(f"[board] {wanted} not found. ports right now:")
         for device, manufacturer, product in port_list:
             print(f"    {device}   manufacturer={manufacturer!r} product={product!r}")
     return None

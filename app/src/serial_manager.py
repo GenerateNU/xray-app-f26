@@ -20,7 +20,10 @@ class SerialManager():
             if port is None:
                 raise LookupError("LuX-Ray board not found")
 
+        # 115200 must match lpuart1's current-speed in the devicetree: over the ST-LINK VCP
+        # this is a real UART, so a mismatch = garbage or no replies (USB-C didn't care)
         self.ser = serial.Serial(port, baudrate=115200, timeout=1)
+        self.ser.reset_input_buffer()   # drop boot / debug text sent before we opened the port
         self.data = []
         self._line_buf = b''     # bytes for the text-line protocol (separate from self.buf)
         self._events = []        # unsolicited lines waiting for poll_events()

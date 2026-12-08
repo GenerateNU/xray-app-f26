@@ -1,5 +1,7 @@
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout
+import numpy as np
+from heatmap import Heatmap
 import theme
 from widgets.status import StatusLabel
 from widgets.progress_bar import ProgressBar
@@ -10,7 +12,7 @@ class ScanPage(QWidget):
     stop_requested = Signal()               # STOP clicked
     scan_finished = Signal(list, float)     # faces, level (main opens the done page + unlocks the nav)
 
-    def __init__(self, step_model):
+    def __init__(self, step_model, scan_data, radeye):
         super().__init__()
         self.step_model = step_model        # the loaded STEP, from main.py
 
@@ -31,6 +33,12 @@ class ScanPage(QWidget):
             }}
         """
 
+        self.scan_data = scan_data
+        self.radeye = radeye
+        
+        self.reading_timer = QTimer(self)
+        self.reading_timer.timeout.connect(self._get_reading)
+
         self._build_ui()
 
     # ---------- layout ----------
@@ -50,7 +58,7 @@ class ScanPage(QWidget):
         content_row.setSpacing(40)
         self.progress = ProgressBar()
         content_row.addWidget(self.progress)                              # progress bar on the far left
-        self.model_view = ModelView(self.step_model, selectable=False)   # view-only during a scan
+        self.model_view = Heatmap(self.step_model, 1, self.scan_data)                     # view-only during a scan
         content_row.addWidget(self.model_view, 1)                         # model takes the middle
         content_row.addLayout(self._build_button_col())                   # STOP on the right
 
@@ -79,6 +87,11 @@ class ScanPage(QWidget):
         self.progress.set_progress(0)          # new scan starts empty
         self.model_view.set_selected(faces)    # show which sides are being scanned
 
+        self.model_view.threshold = level
+        self.model_view.clear_readings()
+        self.reading_timer.start(100)
+
+
     def set_progress(self, percent):
         """The backend calls this with the real scan progress."""
         self.progress.set_progress(percent)
@@ -87,4 +100,21 @@ class ScanPage(QWidget):
 
     def finish_scan(self):
         """Scan's done. Called at 100%, or later by the backend when the MCU says so."""
+        self.reading_timer.stop()
         self.scan_finished.emit(self.faces, self.radiation_level)
+        
+
+    def _simulate_reading(self):
+        rng = np.random.default_rng()
+
+        self.scan_data.add_reading(self.model_view.generate_position(), rng.uniform(0.1, 1.2))
+        #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")
+    
+    def _get_reading(self):
+        frame = self.radeye.getFrame()
+        radiation = self.radeye.parseToGetData(frame)
+        
+        if radiation is not None:
+            print(f"{radiation:.2f} uSv/h")
+            self.scan_data.add_reading(self.model_view.generate_position(), radiation)
+        #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")

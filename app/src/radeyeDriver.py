@@ -4,15 +4,26 @@ more info can be found in my workbook on notion"""
 from typing import Optional
 import serial
 import time
+import serial.tools.list_ports
 
 class Radeye():
     STX = b"\x02"
     ETX =  b"\x03"
     BEL = b"\x07"
 
-    def __init__(self, port):
+    def __init__(self):
         self.buf = b''
-        self.serial = serial.Serial(port, baudrate=9600, bytesize=serial.SEVENBITS,
+
+        board_port = ""
+        
+        for port in serial.tools.list_ports.comports():
+            if (port.manufacturer == "FTDI"):
+                board_port = port.device
+
+        if (board_port == ""):
+            raise LookupError
+
+        self.serial = serial.Serial(board_port, baudrate=9600, bytesize=serial.SEVENBITS,
                             parity=serial.PARITY_EVEN, stopbits=serial.STOPBITS_TWO, timeout=1)
 
     def _checksum(self, value: str) -> str:
@@ -78,12 +89,11 @@ class Radeye():
 
 if __name__ == "__main__":
     print("MAKE SURE AUTOSEND IS TURNED ON IN RADEYE or else you won't get anything")
-    
-    usb = input("Enter the usb name: ") # '/dev/tty.usbserial-AQ002K50' for me
-        
-    ser = serial.Serial(usb, baudrate=9600, bytesize=serial.SEVENBITS,
-                    parity=serial.PARITY_EVEN, stopbits=serial.STOPBITS_TWO, timeout=1)
-    radeye = Radeye('/dev/tty.usbserial-AQ002K50')
+
+    try:
+        radeye = Radeye()
+    except LookupError:
+        print("Radeye Not Found.")
     #init(ser)
     
     try:
@@ -96,7 +106,7 @@ if __name__ == "__main__":
 
             time.sleep(0.05)
     except KeyboardInterrupt:
-        ser.close()
+        radeye.serial.close()
 
 
 # still need to add timeouts, 

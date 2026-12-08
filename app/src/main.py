@@ -15,6 +15,8 @@ from pages.vizx.scanning_stopped_page import ScanStoppedPage
 from pages.vizx.error_page import ErrorPage
 from widgets.clickable_label import ClickableLabel
 from step_model import StepModel
+from scan_data import ScanData
+from radeyeDriver import Radeye
 
 class MainWindow(QWidget) :
     def __init__(self):
@@ -31,15 +33,21 @@ class MainWindow(QWidget) :
                 # load the STEP once, and every 3D view shares it
         self.step_model = StepModel()
 
+        self.scan_data = ScanData(self)
+        
+        try:
+            self.radeye = Radeye()
+        except LookupError:
+            print("Radeye Not Found.")
+
         # make the pages
         self.home_page = HomePage(self.step_model)
         self.vizx_page = VizXPage()
-        self.scan_page = ScanPage(self.step_model)
+        self.scan_page = ScanPage(self.step_model, self.scan_data, self.radeye)
         self.jogging_page = JoggingPage()
-        self.done_page = ScanDonePage(self.step_model)
-        self.stopped_page = ScanStoppedPage()
+        self.done_page = ScanDonePage(self.step_model, self.scan_data)
+        self.stopped_page = ScanStoppedPage(self.step_model, self.scan_data)
         self.error_page = ErrorPage()
-
 
         # the stack holds every page, but only shows one at a time
         self.pages = QStackedWidget()
@@ -130,8 +138,10 @@ class MainWindow(QWidget) :
         self._open_scan()   
         self._set_nav_locked(True) 
 
+        self.scan_data.start(level)
+
         #placeholder, remove when backend is impl.
-        QTimer.singleShot(2000, lambda: self.scan_page.set_progress(100))   # TEMP TEST, DELETE AFTER
+        QTimer.singleShot(20000, lambda: self.scan_page.set_progress(100))   # TEMP TEST, DELETE AFTER
 
         #PLACEHOLDER --> ERROR SITUATION
         #QTimer.singleShot(1000, lambda: self._system_error("Radiation level exceeded threshold"))   # TEMP TEST. DELETE AFTER

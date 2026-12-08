@@ -1,4 +1,6 @@
 import sys
+import faulthandler
+faulthandler.enable()   # DEBUG: if the app dies silently (segfault in the 3D view etc.), print where
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QStackedWidget
 

@@ -35,16 +35,18 @@ jobs:
         working-directory: app/src
         run: python -m PyInstaller main.py --name luXRay --onedir --add-data "assets:assets" --noconfirm
 
-      - name: Zip (Windows)
+      - name: Package (Windows)
         if: runner.os == 'Windows'
         run: 7z a luXRay-windows.zip ./app/src/dist/luXRay
 
-      - name: Zip (Mac)
+      - name: Package (Mac)
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent app/src/dist/luXRay luXRay-macos.zip
+        run: tar -czf luXRay-macos.tar.gz -C app/src/dist luXRay
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: luXRay-${{ runner.os }}
-          path: luXRay-*.zip
+          path: |
+            luXRay-*.zip
+            luXRay-*.tar.gz

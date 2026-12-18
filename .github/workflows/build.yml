@@ -4,7 +4,8 @@ on:
   workflow_dispatch:          # "Run workflow" button on GitHub
   push:
     branches:
-      - main                  # builds everytime main changes
+      - main                  # builds every time main changes
+      - amy-jog               # TEMP: test on my branch, remove later
 
 jobs:
   build:
@@ -47,8 +48,3 @@ jobs:
         with:
           name: luXRay-${{ runner.os }}
           path: luXRay-*.zip
-
-  push:
-    branches:
-      - main
-      - amy-jog        # TEMP: test on my branch, remove later

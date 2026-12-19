@@ -8,6 +8,7 @@ class ErrorPage(QWidget):
     """Serious error (e-stop, radiation over threshold, etc). The system has stopped and must re-home."""
 
     rehome_requested = Signal()   # REHOME → reset the machine, then go Home
+    reconnect_requested = Signal()   # RECONNECT → reopen the board's USB port, then rehome
 
     def __init__(self):
         super().__init__()
@@ -68,11 +69,26 @@ class ErrorPage(QWidget):
         self.rehome_btn.clicked.connect(self.rehome_requested)
         right_col.addWidget(self.rehome_btn)
 
-        right_col.addStretch()   # keeps the button at the top
+        # always usable (even while homing): forces a fresh connection to the board
+        self.reconnect_btn = QPushButton("RECONNECT")
+        self.reconnect_btn.setFixedSize(196, 45)
+        self.reconnect_btn.setStyleSheet(self.button_style)
+        self.reconnect_btn.clicked.connect(self.reconnect_requested)
+        right_col.addWidget(self.reconnect_btn)
+
+        right_col.addStretch()   # keeps the buttons at the top
         return right_col
 
     # ---------- called from outside (main.py now, backend later) ----------
 
     def show_error(self, message):
         """Fill in the red box with what went wrong."""
+        self.status_label.setText("SYSTEM HALTED.")
+        self.rehome_btn.setEnabled(True)
         self.error_box.setText(f"ERROR\n\n{message}\n\nThe system has stopped. Rehome before continuing.")
+
+    def show_homing(self):
+        """The board is homing (can take minutes). REHOME is off until it's done or fails."""
+        self.status_label.setText("SYSTEM HOMING...")
+        self.rehome_btn.setEnabled(False)
+        self.error_box.setText("HOMING\n\nThe machine is homing (Z → X → Y).\n\nThis can take a few minutes.")

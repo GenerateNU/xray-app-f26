@@ -1,3 +1,4 @@
+import csv
 from pathlib import Path
 from datetime import datetime
 
@@ -176,10 +177,10 @@ class ScanDonePage(QWidget):
             return False, "The scan name can't be empty."
         try:
             path = Path.home() / "Downloads" / f"{name}.csv"
-            with open(path, "w") as f:
-                f.write("faces,radiation_level\n")
-                f.write(f"{' '.join(self.faces)},{self.radiation_level}\n")
-                # TODO: write the real sensor readings once the backend sends them
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(self.scan_data.COLUMNS)
+                writer.writerows(self.scan_data.rows())     # one row per RadEye reading
             return True, None
         except Exception as e:
             return False, str(e)

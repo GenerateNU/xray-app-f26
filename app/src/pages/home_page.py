@@ -113,8 +113,21 @@ class HomePage(QWidget):
         return self.model_view.selected_sides()
 
     def _on_start(self):
+        if not self._selected_faces():
+            self._no_faces_warning()
+            return
         if self._confirm_scan() and self._final_confirm():
             self.start_requested.emit(self._selected_faces(), self.radiation_input.value())
+
+    def _no_faces_warning(self):
+        """Shown when START is pressed with nothing picked on the 3D model."""
+        popup = QMessageBox(self)
+        popup.setWindowTitle("No Faces Selected")
+        popup.setIcon(QMessageBox.Icon.Warning)
+        popup.setText("You must select at least one face before starting a scan.")
+        popup.setInformativeText("Click the sides on the 3D model, or use \"select all\".")
+        popup.addButton(QMessageBox.StandardButton.Ok)
+        popup.exec()
 
     def _confirm_scan(self):
         """First check: shows the level + faces. Returns True if they hit Confirm."""

@@ -13,6 +13,7 @@ class Radeye():
 
     def __init__(self):
         self.buf = b''
+        self.last_raw = ""      # every number in the last good frame (only the first one is decoded)
 
         board_port = ""
         
@@ -50,6 +51,7 @@ class Radeye():
         if checksumValue.upper() != self._checksum(data):
             return None
 
+        self.last_raw = data.strip()
         try:
             return float(data.split()[0]) * 0.01
         except (ValueError, IndexError):

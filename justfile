@@ -13,3 +13,7 @@ setup:
 # launch the app
 run:
     {{python}} app/src/main.py
+
+# launch the app and restart it every time a .py file is saved
+dev:
+    {{python}} app/src/dev.py

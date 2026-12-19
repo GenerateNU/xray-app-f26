@@ -116,6 +116,7 @@ class MainWindow(QWidget):
         self.scan_monitor.homed.connect(self._on_homed)
         self.sequencer.progress.connect(self.scan_page.set_progress)
         self.sequencer.face_started.connect(lambda face, i, n: print(f"scanning {face} ({i}/{n})"))
+        self.sequencer.face_started.connect(lambda face, i, n: self.scan_data.set_face(face))   # CSV "face" column
         self.sequencer.finished.connect(self.scan_page.finish_scan)      # → scan_finished → _finish_scan
         self.sequencer.error.connect(self._system_error)
         self.scan_monitor.error.connect(self._system_error)
@@ -221,6 +222,7 @@ class MainWindow(QWidget):
     # If it didn't, we don't know what the machine is doing → error page (stop + rehome).
 
     def _start_scan(self, faces, level):
+        self.scan_data.start(level)              # fresh readings, BEFORE the sequencer names the first face
         self.scan_page.start_scan(faces, level)  # give the scan page the data (bar back to 0)
         # the sequencer sends one SCAN per face, the next one after each DONE
         if not self.sequencer.start(faces, level):
@@ -228,14 +230,6 @@ class MainWindow(QWidget):
             return
         self._open_scan()
         self._set_nav_locked(True)
-
-        self.scan_data.start(level)
-
-        #placeholder, remove when backend is impl.
-        QTimer.singleShot(20000, lambda: self.scan_page.set_progress(100))   # TEMP TEST, DELETE AFTER
-
-        #PLACEHOLDER --> ERROR SITUATION
-        #QTimer.singleShot(1000, lambda: self._system_error("Radiation level exceeded threshold"))   # TEMP TEST. DELETE AFTER
 
 
     def _pause_scan(self):
@@ -264,9 +258,6 @@ class MainWindow(QWidget):
         # (it ignores DONEs after a cancel or error, so no page check needed here)
         self.scan_page.set_progress(100)          # in case DONE arrived before the last PROGRESS
         self.done_page.show_results(faces, level)
-
-        # TEMPORARY
-        self.done_page.set_reports(["side1: max 0.4 μSv/h", "side2: max 0.9 μSv/h"])   # TEMP TEST
 
         self._set_nav_locked(False)
         self._open_done()

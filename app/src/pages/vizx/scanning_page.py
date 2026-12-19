@@ -116,5 +116,6 @@ class ScanPage(QWidget):
         
         if radiation is not None:
             print(f"{radiation:.2f} uSv/h")
-            self.scan_data.add_reading(self.model_view.generate_position(), radiation)
+            self.scan_data.add_reading(self.model_view.generate_position(), radiation,
+                                       raw=self.radeye.last_raw)
         #window.statusBar().showMessage(f"Latest: {dose:.2f} µSv/h   |   Readings: {len(self.model_view.dose)}")
